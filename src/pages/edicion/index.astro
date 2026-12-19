@@ -12,7 +12,6 @@ const { data, error } = await supabase
 
 const posts = data ?? [];
 const drafts = posts.filter((post) => !post.published).length;
-const passwordChanged = Astro.url.searchParams.has('contrasena-cambiada');
 ---
 
 <Base title="Mis textos" back={{ href: '/', label: 'Ver el blog' }} internal>
@@ -27,7 +26,6 @@ const passwordChanged = Astro.url.searchParams.has('contrasena-cambiada');
       }
     </p>
 
-    {passwordChanged && <p class="notice mt-6" role="status">Contraseña cambiada.</p>}
     {error && <p class="notice mt-6" role="alert">No se han podido cargar los textos. Recarga la página.</p>}
 
     <p class="mt-8">
@@ -61,7 +59,7 @@ const passwordChanged = Astro.url.searchParams.has('contrasena-cambiada');
     </div>
 
     <div class="mt-16 flex flex-wrap items-center gap-2 border-t border-line pt-6">
-      <a href="/nueva-contrasena" class="btn btn-outline">Cambiar contraseña</a>
+      <a href="/edicion/sobre-mi" class="btn btn-outline">Página «Sobre mí»</a>
       <form method="post" action="/salir">
         <button class="btn btn-outline">Cerrar sesión</button>
       </form>

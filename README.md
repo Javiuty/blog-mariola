@@ -31,15 +31,11 @@ Sin `.env` el blog arranca igual, pero vacío y sin poder entrar.
    en `autores` puede escribir.)
 6. **Authentication → URL Configuration**: pon en *Site URL* la dirección del
    blog (la misma que `SITE_URL`).
-7. **Authentication → Emails → Reset Password**: cambia el enlace de la
-   plantilla para que «He olvidado mi contraseña» funcione:
-
-   ```html
-   <a href="{{ .SiteURL }}/auth/confirmar?token_hash={{ .TokenHash }}&type=recovery">Elegir contraseña nueva</a>
-   ```
-
-8. **Project Settings → API Keys**: copia la URL del proyecto y la clave
+7. **Project Settings → API Keys**: copia la URL del proyecto y la clave
    pública (*publishable*) a `.env`.
+
+La contraseña de Mariola se gestiona desde Supabase: para cambiarla o ponerle
+una nueva si la olvida, **Authentication → Users**.
 
 ## Publicar en el VPS
 

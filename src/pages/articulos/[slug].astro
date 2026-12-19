@@ -1,10 +1,10 @@
 ---
+import ArticleView from '../../components/ArticleView.astro';
 import SeaScene from '../../components/SeaScene.astro';
 import ShareButtons from '../../components/ShareButtons.astro';
-import { SITE } from '../../consts';
 import Base from '../../layouts/Base.astro';
 import { withHeadingIds } from '../../lib/html';
-import { formatDate, getPostContent, getPosts, yearOf } from '../../lib/posts';
+import { getPostContent, getPosts, yearOf } from '../../lib/posts';
 
 const { supabase } = Astro.locals;
 const posts = await getPosts(supabase);
@@ -47,35 +47,16 @@ const firstImage = html.match(/<img[^>]+src="([^"]+)"/)?.[1] ?? null;
   }
 
   <main class="sheet pb-16">
-    <article>
-      <header id="inicio" class="pt-[max(20vh,calc(var(--mast-clear)+3rem))] pb-12">
-        <p class="kicker">Hoja {post.number} — {yearOf(post.date)}</p>
-        <h1
-          class="mt-5 font-serif text-[clamp(2.1rem,6.4vw,3.9rem)] leading-[1.03] font-[380] tracking-[-0.03em] text-balance"
-          style={`view-transition-name: titulo-${post.id}`}
-        >
-          {post.title}
-        </h1>
-        {post.description && <p class="mt-7 text-[1.125rem] leading-[1.6] text-ink-2 text-pretty">{post.description}</p>}
-        <p class="mt-7 flex flex-wrap gap-x-[0.4rem] text-[0.8125rem] text-ink-3 tabular-nums">
-          <span>Por <span class="text-ink-2">{SITE.author}</span></span>
-          <span>·</span>
-          <time datetime={post.date.toISOString()}>{formatDate(post.date)}</time>
-          <span>·</span>
-          <span>{post.minutes} min</span>
-          {
-            post.tags.length > 0 && (
-              <>
-                <span>·</span>
-                <span class="text-tiza">{post.tags.join(', ')}</span>
-              </>
-            )
-          }
-        </p>
-      </header>
-
-      <div class="prose" set:html={html} />
-    </article>
+    <ArticleView
+      kicker={`Hoja ${post.number} — ${yearOf(post.date)}`}
+      title={post.title}
+      description={post.description}
+      html={html}
+      date={post.date}
+      minutes={post.minutes}
+      tags={post.tags}
+      transitionName={`titulo-${post.id}`}
+    />
 
     <ShareButtons title={post.title} url={shareUrl} />
 

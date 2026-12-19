@@ -15,6 +15,8 @@
   --gutter: clamp(1.5rem, 4.5vw, 4rem);
   --mast-pad: clamp(1.1rem, 2.4vw, 1.9rem);
   --mast-clear: calc(var(--mast-pad) * 2 + 2.25rem);
+  /* Alto de la franja de mar al pie de las páginas de artículos. */
+  --shore: clamp(4.5rem, 12svh, 7.5rem);
 }
 
 @theme inline {
@@ -81,7 +83,7 @@
 
   /* Hueco para que el final de la página no quede tapado por la franja de mar fija. */
   body:has(.sea--fixed) {
-    padding-block-end: clamp(9rem, 24svh, 15rem);
+    padding-block-end: var(--shore);
   }
 
   /* Con el scroll suave (Lenis) activo, el del navegador no debe interferir. */

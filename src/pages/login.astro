@@ -27,10 +27,6 @@ if (!supabase) {
     error.code === 'invalid_credentials'
       ? 'El correo o la contraseña no son correctos.'
       : 'No se ha podido entrar. Prueba otra vez dentro de un momento.';
-} else if (Astro.url.searchParams.has('enlace-caducado')) {
-  notice = 'Ese enlace ya no vale. Pide uno nuevo desde «He olvidado mi contraseña».';
-} else if (Astro.url.searchParams.has('contrasena-cambiada')) {
-  notice = 'Contraseña cambiada. Ya puedes entrar con la nueva.';
 }
 ---
 
@@ -47,8 +43,5 @@ if (!supabase) {
       </label>
       <button class="btn btn-primary mt-1" disabled={!supabase}>Entrar</button>
     </form>
-    <p class="text-[0.8125rem] text-ink-3">
-      <a href="/recuperar" class="underline decoration-line underline-offset-4 hover:text-ink">He olvidado mi contraseña</a>
-    </p>
   </AuthCard>
 </Base>

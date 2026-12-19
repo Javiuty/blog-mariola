@@ -1,0 +1,30 @@
+---
+import ArticleView from '../components/ArticleView.astro';
+import SeaScene from '../components/SeaScene.astro';
+import { SITE } from '../consts';
+import Base from '../layouts/Base.astro';
+import { withHeadingIds } from '../lib/html';
+import { ABOUT_SLUG, getPage } from '../lib/pages';
+
+const page = await getPage(Astro.locals.supabase, ABOUT_SLUG);
+const { html } = withHeadingIds(page?.content ?? '');
+const title = page?.title || 'Sobre mí';
+---
+
+<Base title={title} description={`Quién escribe ${SITE.title}.`} back={{ href: '/', label: 'Inicio' }}>
+  <main class="sheet pb-16">
+    <ArticleView kicker="Quién escribe" title={title} html={html} />
+    {!html && <p class="text-[1.0625rem] leading-[1.72] text-ink-3">Esta página todavía está en blanco.</p>}
+    {
+      Astro.locals.user && (
+        <p class="mt-10">
+          <a href={`/edicion/${ABOUT_SLUG}`} class="btn btn-outline">
+            Editar esta página
+          </a>
+        </p>
+      )
+    }
+  </main>
+
+  <SeaScene slot="end" variant="shore" />
+</Base>

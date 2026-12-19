@@ -1,0 +1,61 @@
+---
+import ArticleView from '../../components/ArticleView.astro';
+import Base from '../../layouts/Base.astro';
+import { cleanHtml, readingMinutes, withHeadingIds } from '../../lib/html';
+
+// Vista previa: el editor envía aquí lo que hay escrito en ese momento (esté
+// guardado o no) y se pinta igual que un artículo publicado. No guarda nada.
+if (Astro.request.method !== 'POST') return Astro.redirect('/edicion');
+
+const form = await Astro.request.formData();
+const field = (name: string) => String(form.get(name) ?? '').trim();
+
+const isPage = field('kind') === 'page';
+const clean = cleanHtml(field('content'));
+const { html } = withHeadingIds(clean);
+const tags = field('tags').split(',').map((tag) => tag.trim()).filter(Boolean);
+---
+
+<Base title="Vista previa" back={{ href: '/edicion', label: 'Mis textos' }} internal>
+  <main class="sheet pb-[18vh]">
+    <p class="preview">
+      <b>Vista previa.</b> Así se verá en el blog. Nadie más puede ver esta página; cuando termines, cierra la pestaña.
+    </p>
+    <ArticleView
+      kicker={isPage ? 'Quién escribe' : 'Hoja nueva'}
+      title={field('title') || 'Sin título'}
+      description={field('description')}
+      html={html}
+      date={isPage ? undefined : new Date()}
+      minutes={readingMinutes(clean)}
+      tags={tags}
+    />
+    {!html && <p class="text-[1.0625rem] leading-[1.72] text-ink-3">Todavía no hay texto.</p>}
+  </main>
+</Base>
+
+<style>
+  .preview {
+    position: sticky;
+    inset-block-start: calc(var(--mast-clear) - 0.5rem);
+    z-index: 4;
+    margin-block-start: calc(var(--mast-clear) + 0.5rem);
+    border: 1px solid var(--line);
+    border-radius: 0.5rem;
+    background: color-mix(in oklab, var(--paper) 92%, white);
+    padding: 0.7rem 0.9rem;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--ink-2);
+  }
+
+  .preview b {
+    font-weight: 600;
+    color: var(--tiza);
+  }
+
+  /* El aviso ya deja el hueco de la cabecera. */
+  .preview + :global(article) :global(header) {
+    padding-block-start: 3.5rem;
+  }
+</style>

@@ -52,6 +52,8 @@ const count = posts.length;
 <style>
   .index {
     display: grid;
+    /* minmax(0, …): los resúmenes van en una sola línea y no deben ensanchar la página. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.5rem;
     margin-block-start: 2.75rem;
   }

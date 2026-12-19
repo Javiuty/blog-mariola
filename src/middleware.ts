@@ -2,7 +2,7 @@ import { defineMiddleware } from 'astro:middleware';
 import { createSupabase } from './lib/supabase';
 
 /** Rutas que exigen sesión iniciada. */
-const PRIVATE = [/^\/edicion(\/|$)/, /^\/api\//, /^\/nueva-contrasena\/?$/];
+const PRIVATE = [/^\/edicion(\/|$)/, /^\/api\//];
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const responseHeaders = new Headers();

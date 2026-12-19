@@ -26,7 +26,9 @@ const shareImage = new URL(article?.image ?? '/og.png', origin).href;
 const { user } = Astro.locals;
 const umami = !internal && env.UMAMI_SRC && env.UMAMI_WEBSITE_ID;
 const pageTitle = title ? `${title} — ${SITE.title}` : `${SITE.title} — ${SITE.tagline}`;
-const onPosts = Astro.url.pathname.replace(/\/$/, '') === '/articulos';
+const path = Astro.url.pathname.replace(/\/$/, '');
+const onPosts = path === '/articulos';
+const onAbout = path === '/sobre-mi';
 ---
 
 <!doctype html>
@@ -80,6 +82,7 @@ const onPosts = Astro.url.pathname.replace(/\/$/, '') === '/articulos';
 
       <nav class="flex items-center gap-1.5" aria-label="Principal">
         <a href="/articulos" class="btn mast__link" aria-current={onPosts ? 'page' : undefined}>Artículos</a>
+        <a href="/sobre-mi" class="btn mast__link max-sm:hidden" aria-current={onAbout ? 'page' : undefined}>Sobre mí</a>
         {user && <a href="/edicion" class="btn btn-outline">Edición</a>}
       </nav>
     </header>
@@ -92,11 +95,16 @@ const onPosts = Astro.url.pathname.replace(/\/$/, '') === '/articulos';
           <span>
             © {new Date().getFullYear()} {SITE.title}
           </span>
-          {!user && (
-            <a href="/login" class="hover:text-ink">
-              Entrar
+          <span class="flex gap-4">
+            <a href="/sobre-mi" class="hover:text-ink">
+              Sobre mí
             </a>
-          )}
+            {!user && (
+              <a href="/login" class="hover:text-ink">
+                Entrar
+              </a>
+            )}
+          </span>
         </footer>
       )
     }

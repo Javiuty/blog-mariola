@@ -1,0 +1,60 @@
+---
+// Cabecera y texto de un artículo. Lo usan la página pública, la vista previa
+// del editor y «Sobre mí», para que las tres se vean exactamente igual.
+import { SITE } from '../consts';
+import { formatDate } from '../lib/posts';
+
+interface Props {
+  kicker: string;
+  title: string;
+  description?: string;
+  /** HTML ya limpio y con ids en los títulos. */
+  html: string;
+  /** Con fecha se muestra la línea «Por … · fecha · minutos». */
+  date?: Date;
+  minutes?: number;
+  tags?: string[];
+  /** Nombre para que el título «viaje» desde la lista al cambiar de página. */
+  transitionName?: string;
+}
+
+const { kicker, title, description, html, date, minutes, tags = [], transitionName } = Astro.props;
+---
+
+<article>
+  <header id="inicio" class="pt-[max(20vh,calc(var(--mast-clear)+3rem))] pb-12">
+    <p class="kicker">{kicker}</p>
+    <h1
+      class="mt-5 font-serif text-[clamp(2.1rem,6.4vw,3.9rem)] leading-[1.03] font-[380] tracking-[-0.03em] text-balance"
+      style={transitionName ? `view-transition-name: ${transitionName}` : undefined}
+    >
+      {title}
+    </h1>
+    {description && <p class="mt-7 text-[1.125rem] leading-[1.6] text-ink-2 text-pretty">{description}</p>}
+    {
+      date && (
+        <p class="mt-7 flex flex-wrap gap-x-[0.4rem] text-[0.8125rem] text-ink-3 tabular-nums">
+          <span>
+            Por <span class="text-ink-2">{SITE.author}</span>
+          </span>
+          <span>·</span>
+          <time datetime={date.toISOString()}>{formatDate(date)}</time>
+          {minutes && (
+            <>
+              <span>·</span>
+              <span>{minutes} min</span>
+            </>
+          )}
+          {tags.length > 0 && (
+            <>
+              <span>·</span>
+              <span class="text-tiza">{tags.join(', ')}</span>
+            </>
+          )}
+        </p>
+      )
+    }
+  </header>
+
+  <div class="prose" set:html={html} />
+</article>

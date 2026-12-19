@@ -81,6 +81,35 @@ create policy "La autora borra" on public.posts
   for delete to authenticated
   using ((select public.es_autora()));
 
+-- ── Páginas sueltas (de momento, solo «Sobre mí») ───────────────────────────
+create table if not exists public.pages (
+  slug text primary key,
+  title text not null default '',
+  content text not null default '',
+  updated_at timestamptz not null default now()
+);
+
+alter table public.pages enable row level security;
+
+grant select on public.pages to anon;
+grant select, insert, update on public.pages to authenticated;
+
+drop policy if exists "Cualquiera lee las páginas" on public.pages;
+create policy "Cualquiera lee las páginas" on public.pages
+  for select to anon, authenticated
+  using (true);
+
+drop policy if exists "La autora crea páginas" on public.pages;
+create policy "La autora crea páginas" on public.pages
+  for insert to authenticated
+  with check ((select public.es_autora()));
+
+drop policy if exists "La autora edita páginas" on public.pages;
+create policy "La autora edita páginas" on public.pages
+  for update to authenticated
+  using ((select public.es_autora()))
+  with check ((select public.es_autora()));
+
 -- ── Fotos ───────────────────────────────────────────────────────────────────
 -- Cubo público (las fotos se ven en el blog), 5 MB por foto, solo imágenes.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

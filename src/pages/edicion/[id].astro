@@ -1,14 +1,25 @@
 ---
 import Base from '../../layouts/Base.astro';
+import { ABOUT_SLUG, getPage } from '../../lib/pages';
 import type { PostRecord } from '../../lib/posts';
 
 // Ruta privada: el middleware ya ha comprobado que hay sesión.
 const supabase = Astro.locals.supabase!;
 const { id } = Astro.params;
 
-let post: PostRecord | null = null;
+// El mismo editor sirve para los artículos y para la página «Sobre mí», que no
+// tiene resumen, etiquetas ni borrador: lo que se guarda, se ve.
+const kind = id === ABOUT_SLUG ? 'page' : 'post';
 
-if (id !== 'nuevo') {
+let post: PostRecord | null = null;
+let pageTitle = '';
+let pageContent = '';
+
+if (kind === 'page') {
+  const page = await getPage(supabase, ABOUT_SLUG);
+  pageTitle = page?.title || 'Sobre mí';
+  pageContent = page?.content ?? '';
+} else if (id !== 'nuevo') {
   const isUuid = /^[0-9a-f-]{36}$/i.test(id ?? '');
   const { data } = isUuid ? await supabase.from('posts').select('*').eq('id', id).maybeSingle() : { data: null };
   if (!data) return Astro.redirect('/edicion');
@@ -16,20 +27,36 @@ if (id !== 'nuevo') {
 }
 
 const initial = {
-  id: post?.id ?? null,
-  slug: post?.slug ?? null,
-  published: post?.published ?? false,
-  content: post?.content ?? '',
+  kind,
+  id: kind === 'page' ? ABOUT_SLUG : (post?.id ?? null),
+  slug: kind === 'page' ? ABOUT_SLUG : (post?.slug ?? null),
+  published: kind === 'page' ? true : (post?.published ?? false),
+  content: kind === 'page' ? pageContent : (post?.content ?? ''),
 };
+
+const title = kind === 'page' ? pageTitle : (post?.title ?? '');
+const heading = kind === 'page' ? 'Sobre mí' : post ? post.title || 'Sin título' : 'Texto nuevo';
 ---
 
-<Base title={post ? post.title || 'Sin título' : 'Texto nuevo'} back={{ href: '/edicion', label: 'Mis textos' }} internal>
+<Base title={heading} back={{ href: '/edicion', label: 'Mis textos' }} internal>
   <main class="sheet pt-[calc(var(--mast-clear)+1.5rem)] pb-40" data-editor={JSON.stringify(initial)}>
     <p class="kicker" data-state></p>
 
-    <textarea class="title font-serif" data-title rows="1" maxlength="200" placeholder="Título" aria-label="Título">{post?.title ?? ''}</textarea>
+    <div class="restore" data-restore hidden>
+      <p>Hay cambios de la última vez que no llegaron a guardarse.</p>
+      <div>
+        <button type="button" class="btn btn-primary" data-restore-yes>Recuperarlos</button>
+        <button type="button" class="btn btn-outline" data-restore-no>Descartarlos</button>
+      </div>
+    </div>
 
-    <textarea class="lede" data-description rows="1" maxlength="400" placeholder="Un par de frases que cuenten de qué va (aparecen en la lista de artículos)" aria-label="Resumen">{post?.description ?? ''}</textarea>
+    <textarea class="title font-serif" data-title rows="1" maxlength="200" placeholder="Título" aria-label="Título">{title}</textarea>
+
+    {
+      kind === 'post' && (
+        <textarea class="lede" data-description rows="1" maxlength="400" placeholder="Un par de frases que cuenten de qué va (aparecen en la lista de artículos)" aria-label="Resumen">{post?.description ?? ''}</textarea>
+      )
+    }
 
     <div class="tools" role="toolbar" aria-label="Formato del texto">
       <button type="button" data-cmd="bold" title="Negrita"><b>N</b></button>
@@ -56,19 +83,33 @@ const initial = {
 
     <div data-content></div>
 
-    <label class="tags">
-      <span class="kicker">Etiquetas</span>
-      <input type="text" data-tags value={post?.tags.join(', ') ?? ''} placeholder="Recuerdos, Melilla, Familia (separadas por comas)" />
-    </label>
+    {
+      kind === 'post' && (
+        <label class="tags">
+          <span class="kicker">Etiquetas</span>
+          <input type="text" data-tags value={post?.tags.join(', ') ?? ''} placeholder="Recuerdos, Melilla, Familia (separadas por comas)" />
+        </label>
+      )
+    }
 
     <p class="mt-10">
       <button type="button" class="danger" data-delete hidden>Borrar este texto</button>
     </p>
   </main>
 
+  <!-- La vista previa envía lo escrito a /edicion/vista en una pestaña nueva. -->
+  <form method="post" action="/edicion/vista" target="_blank" data-preview-form hidden>
+    <input type="hidden" name="kind" value={kind} />
+    <input type="hidden" name="title" />
+    <input type="hidden" name="description" />
+    <input type="hidden" name="content" />
+    <input type="hidden" name="tags" />
+  </form>
+
   <div class="bar">
     <div class="bar__inner">
       <p class="bar__status" data-status role="status"></p>
+      <button type="button" class="btn btn-outline" data-preview>Vista previa</button>
       <a class="btn btn-outline" data-view target="_blank" hidden>Ver en el blog</a>
       <button type="button" class="btn btn-outline" data-save></button>
       <button type="button" class="btn btn-tiza" data-publish></button>
@@ -84,23 +125,27 @@ const initial = {
 
   const root = document.querySelector<HTMLElement>('[data-editor]')!;
   const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+  const maybe = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector);
 
-  const state: { id: string | null; slug: string | null; published: boolean; content: string } = JSON.parse(
-    root.dataset.editor!,
-  );
+  const state: {
+    kind: 'post' | 'page';
+    id: string | null;
+    slug: string | null;
+    published: boolean;
+    content: string;
+  } = JSON.parse(root.dataset.editor!);
+
+  const isPage = state.kind === 'page';
 
   const title = $<HTMLTextAreaElement>('[data-title]');
-  const description = $<HTMLTextAreaElement>('[data-description]');
-  const tags = $<HTMLInputElement>('[data-tags]');
+  const description = maybe<HTMLTextAreaElement>('[data-description]');
+  const tags = maybe<HTMLInputElement>('[data-tags]');
   const status = $('[data-status]');
   const saveButton = $<HTMLButtonElement>('[data-save]');
   const publishButton = $<HTMLButtonElement>('[data-publish]');
   const viewLink = $<HTMLAnchorElement>('[data-view]');
   const deleteButton = $<HTMLButtonElement>('[data-delete]');
   const fileInput = $<HTMLInputElement>('[data-file]');
-
-  let dirty = false;
-  let busy = false;
 
   // ── El texto ──────────────────────────────────────────────────────────────
   const editor = new Editor({
@@ -117,7 +162,7 @@ const initial = {
     ],
     content: state.content,
     editorProps: { attributes: { class: 'prose', 'aria-label': 'Texto' } },
-    onUpdate: () => markDirty(),
+    onUpdate: () => changed(),
     onTransaction: () => refreshTools(),
   });
 
@@ -175,11 +220,47 @@ const initial = {
   }
 
   // ── Fotos ─────────────────────────────────────────────────────────────────
-  fileInput.addEventListener('change', async () => {
-    const file = fileInput.files?.[0];
-    fileInput.value = '';
-    if (!file) return;
+  const MAX_SIDE = 1800;
 
+  /**
+   * Encoge la foto antes de subirla. Las de un móvil pesan varios megas y miden
+   * miles de píxeles; para el blog sobra con 1800 de lado. Si algo falla, se
+   * sube la original.
+   */
+  async function shrink(file: File): Promise<File> {
+    if (file.type === 'image/gif') return file; // perdería la animación
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+      if (scale === 1 && file.size < 700_000) {
+        bitmap.close();
+        return file;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#ffffff'; // el JPEG no tiene transparencia
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+      if (!blob || blob.size >= file.size) return file;
+      return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
+    } catch {
+      return file;
+    }
+  }
+
+  fileInput.addEventListener('change', async () => {
+    const picked = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!picked) return;
+
+    say('Preparando la foto…');
+    const file = await shrink(picked);
     say('Subiendo la foto…');
     const body = new FormData();
     body.append('file', file);
@@ -187,7 +268,7 @@ const initial = {
     try {
       const response = await fetch('/api/imagen', { method: 'POST', body });
       const result = await response.json();
-      if (!result.ok && !result.url) throw new Error(result.error);
+      if (!result.ok) throw new Error(result.error);
       // Se coloca después de lo seleccionado, para no pisar texto por accidente.
       editor
         .chain()
@@ -195,35 +276,103 @@ const initial = {
         .insertContentAt(editor.state.selection.to, { type: 'image', attrs: { src: result.url, alt: '' } })
         .run();
       say('Foto añadida.');
+      changed();
     } catch (error) {
       say(messageOf(error, 'No se ha podido subir la foto.'), true);
     }
   });
 
   // ── Título y resumen: crecen con lo que se escribe ────────────────────────
-  for (const area of [title, description]) {
-    const fit = () => {
+  const areas = [title, description].filter((area): area is HTMLTextAreaElement => area !== null);
+  const fitAreas = () => {
+    for (const area of areas) {
       area.style.height = 'auto';
       area.style.height = `${area.scrollHeight}px`;
-    };
+    }
+  };
+
+  for (const area of areas) {
     area.addEventListener('input', () => {
-      fit();
-      markDirty();
+      fitAreas();
+      changed();
     });
     // Intro no hace saltos de línea: pasa al campo siguiente.
     area.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter') return;
       event.preventDefault();
-      if (area === title) description.focus();
+      if (area === title && description) description.focus();
       else editor.commands.focus('start');
     });
-    window.addEventListener('resize', fit);
-    document.fonts.ready.then(fit);
-    fit();
   }
-  tags.addEventListener('input', markDirty);
+  window.addEventListener('resize', fitAreas);
+  document.fonts.ready.then(fitAreas);
+  fitAreas();
+  tags?.addEventListener('input', () => changed());
 
-  // ── Guardar, publicar, borrar ─────────────────────────────────────────────
+  // ── Qué hay escrito y qué hay guardado ────────────────────────────────────
+  interface Draft {
+    title: string;
+    description: string;
+    tags: string;
+    content: string;
+  }
+
+  const current = (): Draft => ({
+    title: title.value,
+    description: description?.value ?? '',
+    tags: tags?.value ?? '',
+    content: editor.isEmpty ? '' : editor.getHTML(),
+  });
+
+  /** Lo último que se sabe que está guardado en el servidor. */
+  let saved = JSON.stringify(current());
+  const isDirty = () => JSON.stringify(current()) !== saved;
+
+  // ── Copia de seguridad en este dispositivo ────────────────────────────────
+  // Cada cambio se apunta también en el navegador. Si se cierra la pestaña, se
+  // va la luz o falla la conexión, al volver se ofrece recuperarlo.
+  const backupKey = (id = state.id) => `tiza:copia:${id ?? 'nuevo'}`;
+
+  function writeBackup() {
+    try {
+      if (isDirty()) localStorage.setItem(backupKey(), JSON.stringify(current()));
+      else localStorage.removeItem(backupKey());
+    } catch {
+      // Navegación privada o almacenamiento lleno: se sigue sin copia local.
+    }
+  }
+
+  function readBackup(): Draft | null {
+    try {
+      const raw = localStorage.getItem(backupKey());
+      return raw ? (JSON.parse(raw) as Draft) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function dropBackup(id = state.id) {
+    try {
+      localStorage.removeItem(backupKey(id));
+    } catch {
+      // Nada que borrar.
+    }
+  }
+
+  // ── Guardar ───────────────────────────────────────────────────────────────
+  // Los borradores se guardan solos al dejar de escribir. Lo que ya está
+  // publicado (y «Sobre mí») no: ahí cada guardado se ve en el blog, así que lo
+  // decide ella con el botón. La copia local cubre ambos casos.
+  const AUTOSAVE_AFTER = 2500;
+  const RETRY_AFTER = 12000;
+
+  let busy = false;
+  let queued: boolean | null = null;
+  let autoTimer = 0;
+  let backupTimer = 0;
+
+  const autosaves = () => !isPage && !state.published && (title.value.trim() !== '' || !editor.isEmpty);
+
   function say(message: string, isError = false) {
     status.textContent = message;
     status.toggleAttribute('data-error', isError);
@@ -232,24 +381,49 @@ const initial = {
   const messageOf = (error: unknown, fallback: string) =>
     error instanceof Error && error.message && error.message !== 'Failed to fetch' ? error.message : fallback;
 
-  function markDirty() {
-    if (dirty) return;
-    dirty = true;
-    say('Hay cambios sin guardar.');
+  const clock = () => new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+
+  function changed() {
+    clearTimeout(backupTimer);
+    backupTimer = window.setTimeout(writeBackup, 600);
+    clearTimeout(autoTimer);
+
+    if (!isDirty()) return;
+
+    if (autosaves()) {
+      say('Escribiendo…');
+      autoTimer = window.setTimeout(() => save(false, true), AUTOSAVE_AFTER);
+    } else if (state.published) {
+      say(isPage ? 'Hay cambios sin guardar.' : 'Hay cambios sin publicar. Pulsa «Guardar cambios» cuando estén listos.');
+    }
   }
 
   function refresh() {
-    $('[data-state]').textContent = state.published ? 'Publicado' : state.id ? 'Borrador' : 'Texto nuevo';
+    $('[data-state]').textContent = isPage
+      ? 'Página «Sobre mí»'
+      : state.published
+        ? 'Publicado'
+        : state.id
+          ? 'Borrador'
+          : 'Texto nuevo';
+    saveButton.hidden = isPage;
     saveButton.textContent = state.published ? 'Pasar a borrador' : 'Guardar borrador';
-    publishButton.textContent = state.published ? 'Guardar cambios' : 'Publicar';
+    publishButton.textContent = isPage ? 'Guardar' : state.published ? 'Guardar cambios' : 'Publicar';
     viewLink.hidden = !(state.published && state.slug);
-    if (state.slug) viewLink.href = `/articulos/${state.slug}`;
-    deleteButton.hidden = !state.id;
-    saveButton.disabled = publishButton.disabled = busy;
+    if (state.slug) viewLink.href = isPage ? '/sobre-mi' : `/articulos/${state.slug}`;
+    deleteButton.hidden = isPage || !state.id;
   }
 
-  async function save(published: boolean) {
-    if (busy) return;
+  /** `auto`: guardado automático; no molesta con mensajes ni bloquea nada. */
+  async function save(published: boolean, auto = false) {
+    clearTimeout(autoTimer);
+
+    if (busy) {
+      // Ya hay un guardado en marcha: este se hace en cuanto termine.
+      if (!auto) queued = published;
+      return;
+    }
+    if (auto && !isDirty()) return;
     if (published && !title.value.trim()) {
       say('Ponle un título antes de publicarlo.', true);
       title.focus();
@@ -257,20 +431,23 @@ const initial = {
     }
 
     busy = true;
-    refresh();
-    say('Guardando…');
+    if (!auto) say('Guardando…');
 
+    const draft = current();
+    const sent = JSON.stringify(draft);
     const payload = {
-      title: title.value,
-      description: description.value,
-      content: editor.isEmpty ? '' : editor.getHTML(),
-      tags: tags.value.split(',').map((tag) => tag.trim()).filter(Boolean),
+      title: draft.title,
+      description: draft.description,
+      content: draft.content,
+      tags: draft.tags.split(',').map((tag) => tag.trim()).filter(Boolean),
       published,
     };
 
+    const url = isPage ? `/api/pagina/${state.id}` : state.id ? `/api/articulos/${state.id}` : '/api/articulos';
+
     try {
-      const response = await fetch(state.id ? `/api/articulos/${state.id}` : '/api/articulos', {
-        method: state.id ? 'PUT' : 'POST',
+      const response = await fetch(url, {
+        method: isPage || state.id ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -280,19 +457,39 @@ const initial = {
       const wasPublished = state.published;
       const wasNew = !state.id;
       Object.assign(state, { id: result.id, slug: result.slug, published: result.published });
-      dirty = false;
+      saved = sent;
 
-      if (wasNew) history.replaceState(null, '', `/edicion/${state.id}`);
+      if (wasNew) {
+        dropBackup(null);
+        history.replaceState(null, '', `/edicion/${state.id}`);
+      }
+      writeBackup(); // borra la copia local si ya no hay nada pendiente
 
-      const time = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
-      if (state.published && !wasPublished) say('¡Publicado! Ya se puede leer en el blog.');
+      if (isPage) say(`Guardado a las ${clock()}. Ya se ve en el blog.`);
+      else if (state.published && !wasPublished) say('¡Publicado! Ya se puede leer en el blog.');
       else if (!state.published && wasPublished) say('Vuelve a ser un borrador: ya no se ve en el blog.');
-      else say(`Guardado a las ${time}.`);
+      else if (state.published) say(`Cambios publicados a las ${clock()}.`);
+      else say(`Borrador guardado a las ${clock()}.`);
     } catch (error) {
-      say(messageOf(error, 'No se ha podido guardar. Comprueba la conexión y prueba otra vez.'), true);
+      writeBackup();
+      if (auto) {
+        say('No se ha podido guardar ahora. Hay una copia en este dispositivo y se volverá a intentar.', true);
+        autoTimer = window.setTimeout(() => save(false, true), RETRY_AFTER);
+      } else {
+        say(messageOf(error, 'No se ha podido guardar. Comprueba la conexión y prueba otra vez.'), true);
+      }
     } finally {
       busy = false;
       refresh();
+
+      if (queued !== null) {
+        const next = queued;
+        queued = null;
+        save(next);
+      } else if (isDirty() && autosaves() && !autoTimer) {
+        // Se siguió escribiendo mientras se guardaba.
+        autoTimer = window.setTimeout(() => save(false, true), AUTOSAVE_AFTER);
+      }
     }
   }
 
@@ -311,21 +508,65 @@ const initial = {
     if (!state.id || busy) return;
     if (!window.confirm('¿Borrar este texto para siempre? No se puede deshacer.')) return;
 
+    clearTimeout(autoTimer);
     try {
       const response = await fetch(`/api/articulos/${state.id}`, { method: 'DELETE' });
       const result = await response.json();
       if (!result.ok) throw new Error(result.error);
-      dirty = false;
+      clearTimeout(backupTimer);
+      dropBackup();
+      saved = JSON.stringify(current());
       window.location.href = '/edicion';
     } catch (error) {
       say(messageOf(error, 'No se ha podido borrar.'), true);
     }
   });
 
-  // Aviso al cerrar la pestaña con cambios sin guardar.
-  window.addEventListener('beforeunload', (event) => {
-    if (dirty) event.preventDefault();
+  // ── Vista previa ──────────────────────────────────────────────────────────
+  const previewForm = $<HTMLFormElement>('[data-preview-form]');
+  $('[data-preview]').addEventListener('click', () => {
+    const draft = current();
+    for (const [name, value] of Object.entries(draft)) {
+      previewForm.querySelector<HTMLInputElement>(`[name="${name}"]`)!.value = value;
+    }
+    previewForm.submit();
   });
+
+  // ── Al salir y al volver ──────────────────────────────────────────────────
+  // Al cambiar de pestaña o bloquear el móvil, la copia local se escribe ya.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      clearTimeout(backupTimer);
+      writeBackup();
+    }
+  });
+
+  window.addEventListener('beforeunload', (event) => {
+    if (!isDirty()) return;
+    writeBackup();
+    event.preventDefault();
+  });
+
+  // ¿Quedó algo sin guardar la última vez?
+  const backup = readBackup();
+  const restore = $('[data-restore]');
+  if (backup && JSON.stringify(backup) !== saved) {
+    restore.hidden = false;
+    $('[data-restore-yes]').addEventListener('click', () => {
+      title.value = backup.title;
+      if (description) description.value = backup.description;
+      if (tags) tags.value = backup.tags;
+      editor.commands.setContent(backup.content);
+      fitAreas();
+      restore.hidden = true;
+      changed();
+      if (!autosaves()) say('Cambios recuperados. Todavía no están guardados.');
+    });
+    $('[data-restore-no]').addEventListener('click', () => {
+      dropBackup();
+      restore.hidden = true;
+    });
+  }
 
   refresh();
   refreshTools();
@@ -364,6 +605,28 @@ const initial = {
     font-size: 1.125rem;
     line-height: 1.6;
     color: var(--ink-2);
+  }
+
+  .restore {
+    display: grid;
+    gap: 0.8rem;
+    margin-block: 1.2rem 0.4rem;
+    border: 1px solid var(--tiza);
+    border-radius: 0.5rem;
+    padding: 0.9rem 1rem;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    color: var(--ink);
+  }
+
+  .restore div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .restore[hidden] {
+    display: none;
   }
 
   .tools {
