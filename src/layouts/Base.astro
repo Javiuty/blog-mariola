@@ -1,0 +1,166 @@
+---
+import '@fontsource-variable/fraunces/full.css';
+import '@fontsource-variable/fraunces/full-italic.css';
+import '@fontsource-variable/geist';
+import '../styles/global.css';
+import { SITE } from '../consts';
+import { env } from '../lib/env';
+
+interface Props {
+  title?: string;
+  description?: string;
+  /** Botón de vuelta en la esquina. Sin él se muestra la marca del blog. */
+  back?: { href: string; label: string };
+  /** Páginas del editor y de acceso: sin estadísticas y fuera de los buscadores. */
+  internal?: boolean;
+  /** Datos para la tarjeta que se ve al compartir un artículo. */
+  article?: { publishedAt: Date; image?: string | null };
+}
+
+const { title, description = SITE.description, back, internal = false, article } = Astro.props;
+
+// Dirección pública de esta página y de la imagen de su tarjeta al compartir.
+const origin = Astro.site?.origin ?? Astro.url.origin;
+const canonical = new URL(Astro.url.pathname, origin).href;
+const shareImage = new URL(article?.image ?? '/og.png', origin).href;
+const { user } = Astro.locals;
+const umami = !internal && env.UMAMI_SRC && env.UMAMI_WEBSITE_ID;
+const pageTitle = title ? `${title} — ${SITE.title}` : `${SITE.title} — ${SITE.tagline}`;
+const onPosts = Astro.url.pathname.replace(/\/$/, '') === '/articulos';
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="generator" content={Astro.generator} />
+    <meta name="theme-color" content="#faf8f2" />
+    <meta name="color-scheme" content="light" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <meta property="og:site_name" content={SITE.title} />
+    <meta property="og:locale" content="es_ES" />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:title" content={title ?? SITE.title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content={article ? 'article' : 'website'} />
+    <meta property="og:image" content={shareImage} />
+    {article && <meta property="article:published_time" content={article.publishedAt.toISOString()} />}
+    {article && <meta property="article:author" content={SITE.author} />}
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title ?? SITE.title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={shareImage} />
+    {internal && <meta name="robots" content="noindex, nofollow" />}
+    {umami && <script is:inline defer src={env.UMAMI_SRC} data-website-id={env.UMAMI_WEBSITE_ID} />}
+  </head>
+  <body class="min-h-dvh bg-paper font-sans text-ink antialiased" data-smooth-scroll={internal ? undefined : ''}>
+    <header class="mast" data-veiled={back ? '' : undefined}>
+      {
+        back ? (
+          <a href={back.href} class="btn btn-outline">
+            <svg class="arrow arrow-back" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M13 8H3M7 4 3 8l4 4" />
+            </svg>
+            {back.label}
+          </a>
+        ) : (
+          <a href="/" class="btn btn-square" aria-label={`${SITE.title}, inicio`}>
+            <svg class="!size-[1.6em]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m14.5 4.5 5 5L9 20l-5-5Z" />
+              <path d="m11 8 5 5" class="text-tiza" stroke="currentColor" />
+              <path d="M3 21h4" />
+            </svg>
+          </a>
+        )
+      }
+
+      <nav class="flex items-center gap-1.5" aria-label="Principal">
+        <a href="/articulos" class="btn mast__link" aria-current={onPosts ? 'page' : undefined}>Artículos</a>
+        {user && <a href="/edicion" class="btn btn-outline">Edición</a>}
+      </nav>
+    </header>
+
+    <slot />
+
+    {
+      !internal && (
+        <footer class="sheet flex flex-wrap justify-between gap-x-4 gap-y-1 border-t border-line-soft py-6 text-xs text-ink-3">
+          <span>
+            © {new Date().getFullYear()} {SITE.title}
+          </span>
+          {!user && (
+            <a href="/login" class="hover:text-ink">
+              Entrar
+            </a>
+          )}
+        </footer>
+      )
+    }
+
+    <slot name="end" />
+    <script>
+      import Lenis from 'lenis';
+
+      // Scroll suave y pausado en las páginas públicas. En el editor no: ahí
+      // manda el cursor de escritura. Tampoco si se pide reducir el movimiento.
+      // En pantallas táctiles Lenis no interviene: el dedo ya desliza con su inercia.
+      const wanted = document.body.hasAttribute('data-smooth-scroll');
+      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (wanted && !calm) {
+        const offset = -parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop || '0');
+        new Lenis({
+          autoRaf: true,
+          lerp: 0.065, // cuanto más bajo, más tarda en frenar
+          wheelMultiplier: 0.75, // cada paso de rueda avanza menos
+          anchors: { offset }, // los enlaces del índice lateral también van suaves
+        });
+      }
+    </script>
+  </body>
+</html>
+
+<style>
+  .mast {
+    /* La cabecera no participa en la transición de página: se queda quieta. */
+    view-transition-name: mast;
+    position: fixed;
+    inset-block-start: 0;
+    inset-inline: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--gutter);
+    padding: var(--mast-pad) var(--gutter);
+    pointer-events: none;
+  }
+
+  .mast :global(a),
+  .mast :global(button) {
+    pointer-events: auto;
+  }
+
+  /* Velo: el texto que sube por debajo de la cabecera se funde con el papel. */
+  .mast[data-veiled]::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 -1.5rem;
+    z-index: -1;
+    background: linear-gradient(
+      to bottom,
+      var(--paper) calc(100% - 2.75rem),
+      color-mix(in oklab, var(--paper) 0%, transparent)
+    );
+  }
+
+  .mast__link[aria-current='page'] {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.35em;
+  }
+</style>

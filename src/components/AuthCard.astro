@@ -1,0 +1,20 @@
+---
+// Marco común de las páginas de acceso (entrar, recuperar, nueva contraseña).
+interface Props {
+  kicker: string;
+  heading: string;
+  /** Aviso (error o confirmación) que se muestra sobre el formulario. */
+  notice?: string | null;
+}
+
+const { kicker, heading, notice } = Astro.props;
+---
+
+<main class="mx-auto w-[min(100%-var(--gutter)*2,22rem)] pt-[max(20vh,calc(var(--mast-clear)+3rem))] pb-[18vh]">
+  <p class="kicker">{kicker}</p>
+  <h1 class="mt-[0.7rem] font-serif text-[clamp(1.7rem,5vw,2.4rem)] leading-[1.06] tracking-[-0.024em]">{heading}</h1>
+  {notice && <p class="notice mt-6" role="status">{notice}</p>}
+  <div class="mt-8 grid gap-5">
+    <slot />
+  </div>
+</main>

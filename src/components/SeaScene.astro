@@ -1,0 +1,681 @@
+---
+// Portada: un mar pintado con tizas de colores, en WebGL. Miles de trazos
+// sueltos que suben y bajan con las olas, un velero, un faro y gaviotas.
+// Si el navegador no tiene WebGL, se muestran los dibujos de tiza en SVG de
+// siempre.
+import ChalkScene from './ChalkScene.astro';
+
+interface Props {
+  /**
+   * "hero": el mar entero de la portada, con faro, velero y gaviotas.
+   * "shore": un primer plano de la orilla del mar, en franja, para el pie de
+   * las demás páginas. Con `fixed` se queda pegada al borde inferior de la
+   * ventana y el texto pasa por detrás.
+   */
+  variant?: 'hero' | 'shore';
+  fixed?: boolean;
+}
+
+const { variant = 'hero', fixed = false } = Astro.props;
+---
+
+<div class:list={['sea', `sea--${variant}`, { 'sea--fixed': fixed }]} data-sea data-variant={variant} aria-hidden={variant === 'shore' ? 'true' : undefined}>
+  <canvas role="img" aria-label="Un mar dibujado con tizas de colores, con un velero, un faro y gaviotas."></canvas>
+  <div class="sea__fallback" hidden>
+    <ChalkScene />
+  </div>
+</div>
+
+<script>
+  // ── Paleta ────────────────────────────────────────────────────────────────
+  const INK = '#2b2e26';
+  const TIZA = '#b8431f';
+  const CREAM = '#fbf7ec';
+  const SAND = '#f0dfb8';
+  const STONE = '#cdbb97';
+  const LIGHT = '#f2cf6b';
+
+  // Azules del mar, de fondo a espuma. El peso dice cuántos trazos de cada uno.
+  const SEA: [string, number][] = [
+    ['#2f5f75', 0.2],
+    ['#3f7f8c', 0.27],
+    ['#5c9ca3', 0.24],
+    ['#8dbcc0', 0.16],
+    ['#bfd9d8', 0.07],
+    ['#f6f3ea', 0.05],
+    ['#d9a95b', 0.01],
+  ];
+
+  // ── GLSL ──────────────────────────────────────────────────────────────────
+  // "Diente" del papel: la tiza solo agarra en los salientes, y eso es lo que
+  // da el grano. Va fijo a la pantalla, como una hoja de verdad.
+  const TOOTH = /* glsl */ `
+    uniform float uDpr;
+    float hash(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+    float vnoise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    }
+    float tooth(vec2 seed) {
+      vec2 p = gl_FragCoord.xy / uDpr + seed;
+      return 0.6 * vnoise(p * 0.55) + 0.4 * hash(floor(p * 0.9));
+    }
+  `;
+
+  const WAVE = /* glsl */ `
+    float wave(vec2 p, float t) {
+      return 0.034 * sin(dot(p, vec2(5.0, 2.2)) + t * 1.1)
+           + 0.020 * sin(dot(p, vec2(-3.1, 7.0)) + t * 1.7)
+           + 0.011 * sin(dot(p, vec2(9.0, -4.3)) + t * 2.3);
+    }
+  `;
+
+  const STROKE_VS = /* glsl */ `#version 300 es
+    layout(location = 0) in vec2 aCorner;
+    layout(location = 1) in vec2 iPos;
+    layout(location = 2) in vec4 iRand;
+    layout(location = 3) in vec3 iColor;
+    layout(location = 4) in vec2 iSize;
+    uniform mat4 uVP;
+    uniform float uTime, uScale, uReveal, uStroke;
+    uniform vec2 uRes;
+    out vec2 vUV;
+    out vec3 vColor;
+    out float vSeed, vCurve;
+    ${WAVE}
+    void main() {
+      float h = wave(iPos, uTime);
+      vec3 world = vec3(iPos.x + 0.012 * sin(uTime * 1.3 + iRand.w * 6.283), h, iPos.y);
+      vec4 clip = uVP * vec4(world, 1.0);
+
+      // El trazo es un rectángulo que mira a cámara, con el tamaño en píxeles.
+      float px = uScale / clip.w;
+      vec2 halfSize = vec2(max(iSize.x * px * uStroke, 3.0), max(iSize.y * px * uStroke, 1.1) * 3.0);
+      float angle = (iRand.x - 0.5) * 0.36 + 0.16 * sin(uTime * 0.9 + iRand.w * 6.283);
+      vec2 c = aCorner * halfSize;
+      vec2 offset = vec2(c.x * cos(angle) - c.y * sin(angle), c.x * sin(angle) + c.y * cos(angle));
+      clip.xy += offset * 2.0 / uRes * clip.w;
+
+      // Al cargar, el mar se va dibujando trazo a trazo.
+      if (iRand.y > uReveal) clip = vec4(2.0, 2.0, 2.0, 1.0);
+      gl_Position = clip;
+
+      float crest = smoothstep(0.012, 0.055, h);
+      vColor = mix(iColor, vec3(0.97, 0.96, 0.92), crest * step(0.5, iRand.z) * 0.8);
+      vUV = aCorner;
+      vSeed = iRand.y * 91.0;
+      vCurve = (iRand.z - 0.5) * 1.3;
+    }
+  `;
+
+  const STROKE_FS = /* glsl */ `#version 300 es
+    precision highp float;
+    in vec2 vUV;
+    in vec3 vColor;
+    in float vSeed, vCurve;
+    out vec4 outColor;
+    ${TOOTH}
+    void main() {
+      // Una banda curvada, afilada en las puntas: la marca de una tiza.
+      float y = vUV.y * 3.0 - vCurve * (1.0 - vUV.x * vUV.x) + vCurve * 0.5;
+      float band = 1.0 - smoothstep(0.5, 1.0, abs(y));
+      float taper = 1.0 - smoothstep(0.55, 1.0, abs(vUV.x));
+      float t = tooth(vec2(vSeed));
+      if (band * taper * (0.35 + 0.9 * t) < 0.5) discard;
+      outColor = vec4(vColor * (0.94 + 0.1 * t), 1.0);
+    }
+  `;
+
+  const WASH_VS = /* glsl */ `#version 300 es
+    layout(location = 0) in vec2 aCorner;
+    uniform mat4 uVP;
+    out vec2 vPos;
+    void main() {
+      vPos = aCorner * 1.5;
+      gl_Position = uVP * vec4(vPos.x, -0.03, vPos.y, 1.0);
+    }
+  `;
+
+  // Aguada de fondo: una mancha azul pálido de borde irregular bajo los trazos.
+  const WASH_FS = /* glsl */ `#version 300 es
+    precision highp float;
+    in vec2 vPos;
+    uniform float uReveal;
+    out vec4 outColor;
+    ${TOOTH}
+    void main() {
+      float r = length(vPos);
+      float edge = 0.98 + 0.16 * vnoise(normalize(vPos) * 2.3 + 5.0);
+      float a = (1.0 - smoothstep(edge - 0.42, edge, r)) * (0.5 + 0.35 * tooth(vec2(3.0)));
+      a *= 0.62 * smoothstep(0.0, 0.5, uReveal);
+      vec3 color = mix(vec3(0.44, 0.66, 0.70), vec3(0.76, 0.86, 0.86), smoothstep(0.1, 1.0, r));
+      outColor = vec4(color * a, a);
+    }
+  `;
+
+  const SPRITE_VS = /* glsl */ `#version 300 es
+    layout(location = 0) in vec2 aCorner;
+    uniform mat4 uVP;
+    uniform vec3 uAnchor, uRight;
+    uniform vec2 uSize;
+    uniform float uRoll, uFlip;
+    out vec2 vUV;
+    void main() {
+      // Anclado por la base y siempre de cara a la cámara.
+      vec2 c = vec2(aCorner.x * 0.5 * uSize.x, (aCorner.y * 0.5 + 0.5) * uSize.y);
+      c = vec2(c.x * cos(uRoll) - c.y * sin(uRoll), c.x * sin(uRoll) + c.y * cos(uRoll));
+      vec3 world = uAnchor + uRight * c.x + vec3(0.0, 1.0, 0.0) * c.y;
+      gl_Position = uVP * vec4(world, 1.0);
+      vUV = vec2(aCorner.x * uFlip * 0.5 + 0.5, 0.5 - aCorner.y * 0.5);
+    }
+  `;
+
+  const SPRITE_FS = /* glsl */ `#version 300 es
+    precision highp float;
+    in vec2 vUV;
+    uniform sampler2D uTex;
+    uniform float uSeed;
+    out vec4 outColor;
+    ${TOOTH}
+    void main() {
+      vec4 tex = texture(uTex, vUV);
+      float t = tooth(vec2(uSeed));
+      if (tex.a * (0.56 + 0.62 * t) < 0.5) discard;
+      outColor = vec4(tex.rgb / max(tex.a, 0.001) * (0.95 + 0.08 * t), 1.0);
+    }
+  `;
+
+  // ── Dibujos (se pintan en un canvas 2D y se usan como textura) ────────────
+  type Point = [number, number];
+
+  function drawing(width: number, height: number, paint: (ctx: CanvasRenderingContext2D) => void) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d')!;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5;
+    paint(ctx);
+    return canvas;
+  }
+
+  function shape(ctx: CanvasRenderingContext2D, points: Point[], fill: string | null, close = true) {
+    ctx.beginPath();
+    points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    if (close) ctx.closePath();
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    ctx.stroke();
+  }
+
+  const boatDrawing = () =>
+    drawing(320, 320, (ctx) => {
+      shape(ctx, [[160, 236], [160, 38]], null, false); // palo
+      shape(ctx, [[170, 54], [266, 214], [170, 214]], CREAM); // mayor
+      shape(ctx, [[150, 82], [150, 214], [66, 214]], SAND); // foque
+      shape(ctx, [[160, 38], [198, 50], [160, 63]], TIZA); // banderín
+      shape(ctx, [[36, 236], [284, 236], [248, 296], [76, 296]], TIZA); // casco
+      ctx.strokeStyle = CREAM;
+      ctx.lineWidth = 4;
+      shape(ctx, [[62, 256], [262, 256]], null, false);
+    });
+
+  const lighthouseDrawing = () =>
+    drawing(320, 512, (ctx) => {
+      // Torre: se estrecha hacia arriba.
+      const left = (y: number) => 124 + ((386 - y) / 216) * 17;
+      const right = (y: number) => 202 - ((386 - y) / 216) * 17;
+      const band = (top: number, bottom: number) =>
+        shape(ctx, [[left(top), top], [right(top), top], [right(bottom), bottom], [left(bottom), bottom]], TIZA);
+
+      shape(ctx, [[left(386), 386], [right(386), 386], [right(170), 170], [left(170), 170]], CREAM);
+      band(300, 334);
+      band(214, 246);
+      shape(ctx, [[151, 386], [151, 358], [163, 346], [175, 358], [175, 386]], INK); // puerta
+
+      shape(ctx, [[126, 158], [200, 158], [200, 172], [126, 172]], INK); // balcón
+      shape(ctx, [[143, 118], [183, 118], [183, 158], [143, 158]], LIGHT); // linterna
+      shape(ctx, [[163, 118], [163, 158]], null, false);
+      shape(ctx, [[134, 118], [192, 118], [163, 86]], TIZA); // cúpula
+      shape(ctx, [[163, 86], [163, 68]], null, false);
+
+      // Islote de roca.
+      shape(ctx, [[14, 506], [44, 420], [98, 384], [222, 380], [286, 426], [308, 506]], STONE);
+      ctx.lineWidth = 3;
+      for (const [x, y, length] of [[70, 440, 34], [96, 470, 46], [214, 420, 40], [236, 462, 38], [150, 452, 30]]) {
+        shape(ctx, [[x, y], [x + length, y + 8]], null, false);
+      }
+    });
+
+  const gullDrawing = () =>
+    drawing(128, 64, (ctx) => {
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(10, 44);
+      ctx.quadraticCurveTo(40, 6, 64, 36);
+      ctx.quadraticCurveTo(88, 6, 118, 44);
+      ctx.stroke();
+    });
+
+  // ── Matemáticas mínimas ───────────────────────────────────────────────────
+  type Vec3 = [number, number, number];
+
+  function perspective(fovY: number, aspect: number, near: number, far: number) {
+    const f = 1 / Math.tan(fovY / 2);
+    // prettier-ignore
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) / (near - far), -1,
+      0, 0, (2 * far * near) / (near - far), 0,
+    ]);
+  }
+
+  const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const normalize = (a: Vec3): Vec3 => {
+    const length = Math.hypot(...a) || 1;
+    return [a[0] / length, a[1] / length, a[2] / length];
+  };
+
+  function lookAt(eye: Vec3, target: Vec3) {
+    const back = normalize(sub(eye, target));
+    const right = normalize(cross([0, 1, 0], back));
+    const up = cross(back, right);
+    // prettier-ignore
+    const view = new Float32Array([
+      right[0], up[0], back[0], 0,
+      right[1], up[1], back[1], 0,
+      right[2], up[2], back[2], 0,
+      -dot(right, eye), -dot(up, eye), -dot(back, eye), 1,
+    ]);
+    return { view, right };
+  }
+
+  function multiply(a: Float32Array, b: Float32Array) {
+    const out = new Float32Array(16);
+    for (let col = 0; col < 4; col++) {
+      for (let row = 0; row < 4; row++) {
+        let sum = 0;
+        for (let k = 0; k < 4; k++) sum += a[k * 4 + row] * b[col * 4 + k];
+        out[col * 4 + row] = sum;
+      }
+    }
+    return out;
+  }
+
+  /** La misma ola que en el shader, para que el velero flote sobre ella. */
+  const waveAt = (x: number, z: number, t: number) =>
+    0.034 * Math.sin(5.0 * x + 2.2 * z + t * 1.1) +
+    0.02 * Math.sin(-3.1 * x + 7.0 * z + t * 1.7) +
+    0.011 * Math.sin(9.0 * x - 4.3 * z + t * 2.3);
+
+  const rgb = (hex: string): Vec3 => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as Vec3;
+
+  /** Generador con semilla: el mar sale igual en cada visita. */
+  function seeded(seed: number) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ── Escena ────────────────────────────────────────────────────────────────
+  function start(root: HTMLElement) {
+    const canvas = root.querySelector('canvas')!;
+    const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true });
+
+    if (!gl) {
+      canvas.hidden = true;
+      root.querySelector<HTMLElement>('.sea__fallback')!.hidden = false;
+      return;
+    }
+
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function program(vertex: string, fragment: string) {
+      const prog = gl!.createProgram()!;
+      for (const [type, source] of [[gl!.VERTEX_SHADER, vertex], [gl!.FRAGMENT_SHADER, fragment]] as const) {
+        const shader = gl!.createShader(type)!;
+        gl!.shaderSource(shader, source);
+        gl!.compileShader(shader);
+        if (!gl!.getShaderParameter(shader, gl!.COMPILE_STATUS)) throw new Error(gl!.getShaderInfoLog(shader) ?? 'shader');
+        gl!.attachShader(prog, shader);
+      }
+      gl!.linkProgram(prog);
+      if (!gl!.getProgramParameter(prog, gl!.LINK_STATUS)) throw new Error(gl!.getProgramInfoLog(prog) ?? 'link');
+      const uniform = (name: string) => gl!.getUniformLocation(prog, name);
+      return { prog, uniform };
+    }
+
+    const strokes = program(STROKE_VS, STROKE_FS);
+    const wash = program(WASH_VS, WASH_FS);
+    const sprites = program(SPRITE_VS, SPRITE_FS);
+
+    // Un cuadrado, compartido por todo lo que se dibuja.
+    const quad = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+    const plainVao = gl.createVertexArray();
+    gl.bindVertexArray(plainVao);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+    // Los trazos del mar: posición, azar, color y tamaño de cada uno.
+    const random = seeded(1971);
+    const count = Math.min(window.innerWidth, window.innerHeight) < 700 ? 10000 : 20000;
+    const STRIDE = 11;
+    const data = new Float32Array(count * STRIDE);
+    const palette = SEA.map(([hex, weight]) => ({ color: rgb(hex), weight }));
+
+    for (let i = 0, placed = 0; placed < count && i < count * 20; i++) {
+      const angle = random() * Math.PI * 2;
+      const limit = 1 + 0.13 * Math.sin(angle * 3 + 1) + 0.07 * Math.sin(angle * 7 + 4);
+      const r = Math.sqrt(random()) * limit;
+      // Hacia el borde los trazos escasean: el mar se deshace en el papel.
+      const fade = Math.min(1, Math.max(0, (r / limit - 0.62) / 0.38));
+      if (random() < fade * fade * 0.92) continue;
+
+      // Lejos del centro, más claro.
+      let pick = random() + fade * 0.35;
+      let tone = palette[palette.length - 3];
+      for (const entry of palette) {
+        if (pick < entry.weight) {
+          tone = entry;
+          break;
+        }
+        pick -= entry.weight;
+      }
+
+      const o = placed++ * STRIDE;
+      data[o] = Math.cos(angle) * r;
+      data[o + 1] = Math.sin(angle) * r;
+      data[o + 2] = random();
+      data[o + 3] = random();
+      data[o + 4] = random();
+      data[o + 5] = random();
+      data.set(tone.color, o + 6);
+      data[o + 9] = 0.034 + random() * 0.05; // media longitud
+      data[o + 10] = 0.0034 + random() * 0.0042; // medio grosor
+    }
+
+    const strokeVao = gl.createVertexArray();
+    gl.bindVertexArray(strokeVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    for (const [location, size, offset] of [[1, 2, 0], [2, 4, 2], [3, 3, 6], [4, 2, 9]]) {
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, STRIDE * 4, offset * 4);
+      gl.vertexAttribDivisor(location, 1);
+    }
+
+    function texture(source: HTMLCanvasElement) {
+      const tex = gl!.createTexture();
+      gl!.bindTexture(gl!.TEXTURE_2D, tex);
+      gl!.pixelStorei(gl!.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, source);
+      gl!.generateMipmap(gl!.TEXTURE_2D);
+      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_MIN_FILTER, gl!.LINEAR_MIPMAP_LINEAR);
+      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_S, gl!.CLAMP_TO_EDGE);
+      gl!.texParameteri(gl!.TEXTURE_2D, gl!.TEXTURE_WRAP_T, gl!.CLAMP_TO_EDGE);
+      return tex;
+    }
+
+    const boatTexture = texture(boatDrawing());
+    const lighthouseTexture = texture(lighthouseDrawing());
+    const gullTexture = texture(gullDrawing());
+
+    const ISLET: Vec3 = [-0.44, -0.035, -0.2];
+    const gulls = [
+      { cx: -0.3, cz: -0.1, radius: 0.34, height: 0.6, speed: 0.55, phase: 0.0 },
+      { cx: -0.15, cz: 0.05, radius: 0.5, height: 0.5, speed: -0.38, phase: 2.1 },
+      { cx: 0.25, cz: -0.2, radius: 0.3, height: 0.42, speed: 0.47, phase: 4.0 },
+      { cx: 0.1, cz: 0.2, radius: 0.62, height: 0.66, speed: 0.3, phase: 5.2 },
+    ];
+
+    // ── Cámara ──────────────────────────────────────────────────────────────
+    const shore = root.dataset.variant === 'shore';
+    const PITCH = (15 * Math.PI) / 180;
+    // En la franja, la cámara mira al borde lejano del mar, que asoma por arriba.
+    const TARGET: Vec3 = shore ? [0, 0.03, -0.6] : [0, 0.15, 0];
+
+    const YAW = shore ? 0 : 0.25;
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+      height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+    }
+
+    // ── Dibujo de cada fotograma ────────────────────────────────────────────
+    const startedAt = performance.now() / 1000;
+    let visible = true;
+    let frame = 0;
+
+    function drawSprite(tex: WebGLTexture | null, anchor: Vec3, size: [number, number], roll: number, flip: number, seed: number) {
+      gl!.bindTexture(gl!.TEXTURE_2D, tex);
+      gl!.uniform3fv(sprites.uniform('uAnchor'), anchor);
+      gl!.uniform2fv(sprites.uniform('uSize'), size);
+      gl!.uniform1f(sprites.uniform('uRoll'), roll);
+      gl!.uniform1f(sprites.uniform('uFlip'), flip);
+      gl!.uniform1f(sprites.uniform('uSeed'), seed);
+      gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
+    }
+
+    function render(nowMs: number) {
+      frame = 0;
+      const now = nowMs / 1000;
+      const time = still ? 12 : now - startedAt;
+      const reveal = still ? 1 : Math.min(1, time / 1.8);
+
+      resize();
+      const aspect = width / height;
+      // Portada: la cámara se aleja lo justo para que el mar quepa entero.
+      // Franja: distancia fija y se cierra el ángulo, como un teleobjetivo, para
+      // que el mar se salga por los lados.
+      const FOV = shore ? 2 * Math.atan(Math.max(0.085, 0.78 / aspect) / 2.6) : (24 * Math.PI) / 180;
+      const distance = shore ? 2.6 : Math.max(0.68, 0.98 / aspect) / Math.tan(FOV / 2);
+      const eye: Vec3 = [
+        TARGET[0] + distance * Math.sin(YAW) * Math.cos(PITCH),
+        TARGET[1] + distance * Math.sin(PITCH),
+        TARGET[2] + distance * Math.cos(YAW) * Math.cos(PITCH),
+      ];
+      const projection = perspective(FOV, aspect, 0.1, 30);
+      const { view, right } = lookAt(eye, TARGET);
+      const viewProjection = multiply(projection, view);
+
+      gl!.viewport(0, 0, width, height);
+      gl!.clearColor(0, 0, 0, 0);
+      gl!.clear(gl!.COLOR_BUFFER_BIT | gl!.DEPTH_BUFFER_BIT);
+
+      // 1. Aguada de fondo, mezclada con el papel.
+      gl!.disable(gl!.DEPTH_TEST);
+      gl!.enable(gl!.BLEND);
+      gl!.blendFunc(gl!.ONE, gl!.ONE_MINUS_SRC_ALPHA);
+      gl!.useProgram(wash.prog);
+      gl!.bindVertexArray(plainVao);
+      gl!.uniformMatrix4fv(wash.uniform('uVP'), false, viewProjection);
+      gl!.uniform1f(wash.uniform('uDpr'), dpr);
+      gl!.uniform1f(wash.uniform('uReveal'), reveal);
+      gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
+
+      // 2. Trazos y dibujos: opacos y con profundidad. El grano se consigue
+      //    descartando píxeles, así no hace falta ordenar nada.
+      gl!.disable(gl!.BLEND);
+      gl!.enable(gl!.DEPTH_TEST);
+
+      gl!.useProgram(strokes.prog);
+      gl!.bindVertexArray(strokeVao);
+      gl!.uniformMatrix4fv(strokes.uniform('uVP'), false, viewProjection);
+      gl!.uniform1f(strokes.uniform('uTime'), time);
+      gl!.uniform1f(strokes.uniform('uScale'), (height / 2) * projection[5]);
+      gl!.uniform1f(strokes.uniform('uReveal'), reveal);
+      gl!.uniform1f(strokes.uniform('uStroke'), shore ? 0.6 : 1);
+      gl!.uniform1f(strokes.uniform('uDpr'), dpr);
+      gl!.uniform2f(strokes.uniform('uRes'), width, height);
+      gl!.drawArraysInstanced(gl!.TRIANGLE_STRIP, 0, 4, count);
+
+      gl!.useProgram(sprites.prog);
+      gl!.bindVertexArray(plainVao);
+      gl!.uniformMatrix4fv(sprites.uniform('uVP'), false, viewProjection);
+      gl!.uniform3fv(sprites.uniform('uRight'), right);
+      gl!.uniform1f(sprites.uniform('uDpr'), dpr);
+
+      // Entran creciendo desde el agua, cuando el mar ya está medio dibujado.
+      const grow = (delay: number) => {
+        const k = still ? 1 : Math.min(1, Math.max(0, (time - delay) / 0.7));
+        return 1 - Math.pow(1 - k, 3);
+      };
+
+      if (shore) {
+        // Solo un velero pequeño que cruza despacio de lado a lado.
+        const cross = time * 0.045 + 0.6;
+        const x = 0.62 * Math.sin(cross);
+        const size = 0.13 * grow(1.2);
+        drawSprite(
+          boatTexture,
+          [x, waveAt(x, -0.62, time) - 0.02, -0.62],
+          [size, size],
+          0.09 * Math.sin(time * 1.3),
+          Math.cos(cross) > 0 ? -1 : 1,
+          23,
+        );
+        if (visible && !still) frame = requestAnimationFrame(render);
+        return;
+      }
+
+      const tower = grow(0.9);
+      drawSprite(lighthouseTexture, ISLET, [0.4 * tower, 0.64 * tower], 0, 1, 11);
+
+      // El velero da vueltas despacio alrededor del faro.
+      const lap = 0.9 + time * 0.07;
+      const boatX = 0.16 + 0.5 * Math.cos(lap);
+      const boatZ = 0.12 + 0.5 * Math.sin(lap);
+      const heading: Vec3 = [-Math.sin(lap), 0, Math.cos(lap)];
+      const sail = grow(1.2);
+      drawSprite(
+        boatTexture,
+        [boatX, waveAt(boatX, boatZ, time) - 0.05, boatZ],
+        [0.34 * sail, 0.34 * sail],
+        0.09 * Math.sin(time * 1.3),
+        dot(heading, right) > 0 ? -1 : 1, // dibujado mirando a la izquierda
+        23,
+      );
+
+      gulls.forEach((gull, i) => {
+        const turn = gull.phase + time * gull.speed;
+        const flap = 0.55 + 0.45 * Math.sin(time * 6 + gull.phase);
+        const fly = grow(1.5 + i * 0.15);
+        const along: Vec3 = [-Math.sin(turn) * gull.speed, 0, Math.cos(turn) * gull.speed];
+        drawSprite(
+          gullTexture,
+          [gull.cx + gull.radius * Math.cos(turn), gull.height + 0.03 * Math.sin(time * 0.8 + gull.phase), gull.cz + gull.radius * Math.sin(turn)],
+          [0.13 * fly, 0.065 * flap * fly],
+          0.2 * Math.sin(time * 0.6 + gull.phase),
+          dot(along, right) > 0 ? 1 : -1,
+          31 + i,
+        );
+      });
+
+      // Con «reducir movimiento» activado se dibuja una sola imagen fija.
+      if (visible && !still) frame = requestAnimationFrame(render);
+    }
+
+    const wake = () => {
+      if (!frame) frame = requestAnimationFrame(render);
+    };
+
+    // Solo trabaja cuando se ve.
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      if (visible) wake();
+    }).observe(canvas);
+    new ResizeObserver(wake).observe(canvas);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) wake();
+    });
+
+    root.dataset.ready = '';
+    wake();
+  }
+
+  const root = document.querySelector<HTMLElement>('[data-sea]');
+  if (root) {
+    try {
+      start(root);
+    } catch (error) {
+      console.error('[mar]', error);
+      root.querySelector('canvas')!.hidden = true;
+      root.querySelector<HTMLElement>('.sea__fallback')!.hidden = false;
+    }
+  }
+</script>
+
+<style>
+  .sea {
+    position: relative;
+    inline-size: 100%;
+  }
+
+  canvas {
+    display: block;
+    inline-size: 100%;
+    block-size: clamp(17rem, 56svh, 38rem);
+    opacity: 0;
+    transition: opacity 0.6s ease;
+  }
+
+  .sea[data-ready] canvas {
+    opacity: 1;
+  }
+
+  /* Franja de orilla al pie de las páginas interiores. */
+  .sea--shore {
+    pointer-events: none;
+  }
+
+  .sea--shore canvas {
+    block-size: clamp(9rem, 24svh, 15rem);
+  }
+
+  .sea--shore .sea__fallback {
+    display: none;
+  }
+
+  .sea--fixed {
+    position: fixed;
+    inset-block-end: 0;
+    inset-inline: 0;
+    z-index: 6;
+  }
+
+  .sea__fallback {
+    inline-size: min(100% - var(--gutter) * 2, 68rem);
+    margin-inline: auto;
+    padding-block: 2.5rem 1.5rem;
+  }
+
+</style>

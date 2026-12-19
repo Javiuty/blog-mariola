@@ -1,0 +1,54 @@
+---
+import AuthCard from '../components/AuthCard.astro';
+import Base from '../layouts/Base.astro';
+
+const { supabase, user } = Astro.locals;
+
+// Solo se vuelve a rutas propias ("/algo"), nunca a otra web.
+const requested = Astro.url.searchParams.get('volver') ?? '';
+const next = /^\/(?!\/)/.test(requested) ? requested : '/edicion';
+
+if (user) return Astro.redirect(next);
+
+let notice: string | null = null;
+let email = '';
+
+if (!supabase) {
+  notice = 'El blog todavía no está conectado a Supabase. Revisa SUPABASE_URL y SUPABASE_KEY (tiene que ser la clave pública).';
+} else if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  email = String(form.get('email') ?? '').trim();
+  const password = String(form.get('password') ?? '');
+
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (!error) return Astro.redirect(next);
+
+  notice =
+    error.code === 'invalid_credentials'
+      ? 'El correo o la contraseña no son correctos.'
+      : 'No se ha podido entrar. Prueba otra vez dentro de un momento.';
+} else if (Astro.url.searchParams.has('enlace-caducado')) {
+  notice = 'Ese enlace ya no vale. Pide uno nuevo desde «He olvidado mi contraseña».';
+} else if (Astro.url.searchParams.has('contrasena-cambiada')) {
+  notice = 'Contraseña cambiada. Ya puedes entrar con la nueva.';
+}
+---
+
+<Base title="Entrar" back={{ href: '/', label: 'Inicio' }} internal>
+  <AuthCard kicker="Solo para la autora" heading="Entrar a escribir" notice={notice}>
+    <form method="post" class="grid gap-5">
+      <label class="field">
+        Correo electrónico
+        <input type="email" name="email" value={email} autocomplete="username" required autofocus />
+      </label>
+      <label class="field">
+        Contraseña
+        <input type="password" name="password" autocomplete="current-password" required />
+      </label>
+      <button class="btn btn-primary mt-1" disabled={!supabase}>Entrar</button>
+    </form>
+    <p class="text-[0.8125rem] text-ink-3">
+      <a href="/recuperar" class="underline decoration-line underline-offset-4 hover:text-ink">He olvidado mi contraseña</a>
+    </p>
+  </AuthCard>
+</Base>

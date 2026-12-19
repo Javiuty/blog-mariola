@@ -1,16 +1,134 @@
 ---
+import SeaScene from '../components/SeaScene.astro';
+import PostRow from '../components/PostRow.astro';
+import { SITE } from '../consts';
+import Base from '../layouts/Base.astro';
+import { getPosts } from '../lib/posts';
+
+const latest = (await getPosts(Astro.locals.supabase)).slice(0, 3);
 ---
 
-<html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
-		<meta name="viewport" content="width=device-width" />
-		<meta name="generator" content={Astro.generator} />
-		<title>Astro</title>
-	</head>
-	<body>
-		<h1>Astro</h1>
-	</body>
-</html>
+<Base>
+  <main>
+    <section class="hero">
+      <h1 class="hero__word font-serif">
+        Escribiendo<em> con </em><span class="hero__tiza"
+          >tiza<svg viewBox="0 0 100 12" preserveAspectRatio="none" fill="none" aria-hidden="true">
+            <path pathLength="1" d="M2 8C22 3 40 10 58 6s28-3 40 0" />
+          </svg></span
+        >
+      </h1>
+      <p class="hero__blurb">{SITE.description}</p>
+      <p class="mt-[2.1rem]">
+        <a href="/articulos" class="btn btn-primary">
+          Leer el blog
+          <svg class="arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 8h10M9 4l4 4-4 4" />
+          </svg>
+        </a>
+      </p>
+      <div class="hero__scene">
+        <SeaScene />
+      </div>
+    </section>
+
+    {
+      latest.length > 0 && (
+        <section class="sheet pt-24 pb-[18vh]">
+          <p class="kicker">Recién salido de la pizarra</p>
+          <h2 class="mt-[0.7rem] font-serif text-[clamp(1.7rem,5vw,2.7rem)] leading-[1.06] tracking-[-0.024em]">Lo último</h2>
+          <div class="mt-8">
+            {latest.map((post, i) => (
+              <PostRow post={post} latest={i === 0} />
+            ))}
+          </div>
+          <p class="mt-8">
+            <a href="/articulos" class="btn btn-outline">
+              Todos los artículos
+              <svg class="arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 8h10M9 4l4 4-4 4" />
+              </svg>
+            </a>
+          </p>
+        </section>
+      )
+    }
+  </main>
+</Base>
+
+<style>
+  .hero {
+    display: flex;
+    min-block-size: 100svh;
+    flex-direction: column;
+    align-items: center;
+    padding: calc(var(--mast-clear) + 5vh) var(--gutter) 0;
+    text-align: center;
+    background: radial-gradient(120% 62% at 50% 0%, var(--wash), transparent 72%);
+  }
+
+  .hero__word {
+    margin: 0;
+    font-size: clamp(1.7rem, 7.4vw, 5.3rem);
+    font-weight: 340;
+    font-variation-settings:
+      "opsz" 28,
+      "SOFT" 0,
+      "WONK" 1;
+    line-height: 1;
+    letter-spacing: -0.028em;
+    white-space: nowrap;
+  }
+
+  .hero__word em {
+    font-size: 0.46em;
+    letter-spacing: -0.01em;
+    color: var(--tiza);
+  }
+
+  .hero__tiza {
+    position: relative;
+    display: inline-block;
+  }
+
+  .hero__tiza svg {
+    position: absolute;
+    inset-inline: -4%;
+    inset-block-end: -0.16em;
+    inline-size: 108%;
+    block-size: 0.16em;
+    overflow: visible;
+  }
+
+  .hero__tiza path {
+    stroke: var(--tiza);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: subrayar 0.9s cubic-bezier(0.4, 0, 0.2, 1) 0.5s forwards;
+  }
+
+  .hero__blurb {
+    max-inline-size: 26rem;
+    margin: 1.7rem 0 0;
+    font-size: clamp(0.95rem, 1.05vw, 1.0625rem);
+    line-height: 1.6;
+    color: var(--ink-2);
+    text-wrap: pretty;
+  }
+
+  /* El mar ocupa todo el ancho de la ventana, por fuera de los márgenes. */
+  .hero__scene {
+    inline-size: calc(100% + var(--gutter) * 2);
+    margin-block-start: auto;
+    padding-block-start: 1rem;
+  }
+
+  @keyframes subrayar {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+</style>

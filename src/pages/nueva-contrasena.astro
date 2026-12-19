@@ -1,0 +1,45 @@
+---
+import AuthCard from '../components/AuthCard.astro';
+import Base from '../layouts/Base.astro';
+
+// Ruta privada: el middleware ya ha comprobado que hay sesión.
+const supabase = Astro.locals.supabase!;
+
+const MIN_LENGTH = 8;
+let notice: string | null = null;
+
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData();
+  const password = String(form.get('password') ?? '');
+  const repeat = String(form.get('repeat') ?? '');
+
+  if (password.length < MIN_LENGTH) {
+    notice = `La contraseña tiene que tener al menos ${MIN_LENGTH} caracteres.`;
+  } else if (password !== repeat) {
+    notice = 'Las dos contraseñas no coinciden.';
+  } else {
+    const { error } = await supabase.auth.updateUser({ password });
+    if (!error) return Astro.redirect('/edicion?contrasena-cambiada');
+    notice =
+      error.code === 'same_password'
+        ? 'Esa es la contraseña que ya tenías. Elige una distinta.'
+        : 'No se ha podido cambiar la contraseña. Prueba otra vez.';
+  }
+}
+---
+
+<Base title="Nueva contraseña" back={{ href: '/edicion', label: 'Mis textos' }} internal>
+  <AuthCard kicker="Tu cuenta" heading="Elegir contraseña nueva" notice={notice}>
+    <form method="post" class="grid gap-5">
+      <label class="field">
+        Contraseña nueva
+        <input type="password" name="password" autocomplete="new-password" minlength={MIN_LENGTH} required autofocus />
+      </label>
+      <label class="field">
+        Repítela
+        <input type="password" name="repeat" autocomplete="new-password" minlength={MIN_LENGTH} required />
+      </label>
+      <button class="btn btn-primary mt-1">Guardar contraseña</button>
+    </form>
+  </AuthCard>
+</Base>

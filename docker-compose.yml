@@ -1,0 +1,13 @@
+services:
+  blog:
+    build:
+      context: .
+      args:
+        SITE_URL: ${SITE_URL}
+    restart: unless-stopped
+    env_file: .env
+    # Nginx Proxy Manager debe apuntar a este puerto (http, sin SSL: el
+    # certificado lo pone el proxy). Si NPM corre en Docker en la misma máquina,
+    # es más limpio quitar "ports" y unir este servicio a la red de NPM.
+    ports:
+      - "4321:4321"

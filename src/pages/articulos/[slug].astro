@@ -1,0 +1,206 @@
+---
+import SeaScene from '../../components/SeaScene.astro';
+import ShareButtons from '../../components/ShareButtons.astro';
+import { SITE } from '../../consts';
+import Base from '../../layouts/Base.astro';
+import { withHeadingIds } from '../../lib/html';
+import { formatDate, getPostContent, getPosts, yearOf } from '../../lib/posts';
+
+const { supabase } = Astro.locals;
+const posts = await getPosts(supabase);
+const index = posts.findIndex((candidate) => candidate.slug === Astro.params.slug);
+
+if (index === -1) return Astro.rewrite('/404');
+
+const post = posts[index];
+const newer = posts[index - 1] ?? null;
+const older = posts[index + 1] ?? null;
+
+// El HTML se limpió al guardarlo (ver src/lib/html.ts); aquí solo se numeran los títulos.
+const { html, headings } = withHeadingIds(await getPostContent(supabase, post.id));
+
+// Dirección pública del artículo, para compartirla. La primera foto del texto,
+// si la hay, es la imagen de la tarjeta.
+const shareUrl = new URL(`/articulos/${post.slug}`, Astro.site?.origin ?? Astro.url.origin).href;
+const firstImage = html.match(/<img[^>]+src="([^"]+)"/)?.[1] ?? null;
+---
+
+<Base
+  title={post.title}
+  description={post.description || undefined}
+  back={{ href: '/articulos', label: 'Todos los artículos' }}
+  article={{ publishedAt: post.date, image: firstImage }}
+>
+  {
+    headings.length > 1 && (
+      <nav class="toc" aria-label="En este artículo">
+        <a href="#inicio" data-toc="inicio">
+          Inicio
+        </a>
+        {headings.map((heading) => (
+          <a href={`#${heading.id}`} data-toc={heading.id}>
+            {heading.text}
+          </a>
+        ))}
+      </nav>
+    )
+  }
+
+  <main class="sheet pb-16">
+    <article>
+      <header id="inicio" class="pt-[max(20vh,calc(var(--mast-clear)+3rem))] pb-12">
+        <p class="kicker">Hoja {post.number} — {yearOf(post.date)}</p>
+        <h1
+          class="mt-5 font-serif text-[clamp(2.1rem,6.4vw,3.9rem)] leading-[1.03] font-[380] tracking-[-0.03em] text-balance"
+          style={`view-transition-name: titulo-${post.id}`}
+        >
+          {post.title}
+        </h1>
+        {post.description && <p class="mt-7 text-[1.125rem] leading-[1.6] text-ink-2 text-pretty">{post.description}</p>}
+        <p class="mt-7 flex flex-wrap gap-x-[0.4rem] text-[0.8125rem] text-ink-3 tabular-nums">
+          <span>Por <span class="text-ink-2">{SITE.author}</span></span>
+          <span>·</span>
+          <time datetime={post.date.toISOString()}>{formatDate(post.date)}</time>
+          <span>·</span>
+          <span>{post.minutes} min</span>
+          {
+            post.tags.length > 0 && (
+              <>
+                <span>·</span>
+                <span class="text-tiza">{post.tags.join(', ')}</span>
+              </>
+            )
+          }
+        </p>
+      </header>
+
+      <div class="prose" set:html={html} />
+    </article>
+
+    <ShareButtons title={post.title} url={shareUrl} />
+
+    {
+      (newer || older) && (
+        <nav class="mt-12 grid gap-8 border-t border-line pt-8 sm:grid-cols-2" aria-label="Más artículos">
+          {older ? (
+            <a href={`/articulos/${older.slug}`} class="near">
+              <span class="kicker">← Anterior</span>
+              <span class="near__title font-serif">{older.title}</span>
+            </a>
+          ) : (
+            <span />
+          )}
+          {newer && (
+            <a href={`/articulos/${newer.slug}`} class="near sm:text-end">
+              <span class="kicker">Siguiente →</span>
+              <span class="near__title font-serif">{newer.title}</span>
+            </a>
+          )}
+        </nav>
+      )
+    }
+  </main>
+
+  <SeaScene slot="end" variant="shore" />
+</Base>
+
+<script>
+  // Marca en el índice lateral la sección que se está leyendo.
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-toc]')];
+
+  if (links.length > 0) {
+    const targets = links
+      .map((link) => document.getElementById(link.dataset.toc!))
+      .filter((el): el is HTMLElement => el !== null);
+
+    const update = () => {
+      const line = window.innerHeight * 0.35;
+      let current = targets[0];
+      for (const target of targets) {
+        if (target.getBoundingClientRect().top <= line) current = target;
+      }
+      for (const link of links) {
+        link.toggleAttribute('data-active', link.dataset.toc === current?.id);
+      }
+    };
+
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+  }
+</script>
+
+<style>
+  .toc {
+    display: none;
+  }
+
+  @media (min-width: 80rem) {
+    .toc {
+      position: fixed;
+      inset-block-start: 50%;
+      inset-inline-start: calc(var(--gutter) - 1.25rem);
+      z-index: 5;
+      display: grid;
+      gap: 0.9rem;
+      inline-size: 11.5rem;
+      translate: 0 -50%;
+    }
+  }
+
+  .toc a {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.75rem;
+    line-height: 1.3;
+    color: var(--ink-3);
+    text-decoration: none;
+    transition: color 0.2s ease;
+  }
+
+  .toc a::before {
+    content: '';
+    flex: none;
+    inline-size: 1.25rem;
+    block-size: 1px;
+    margin-inline-start: 1rem;
+    background: currentColor;
+    opacity: 0.7;
+    transition:
+      inline-size 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+      margin 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 0.2s ease;
+  }
+
+  .toc a:hover,
+  .toc a[data-active] {
+    color: var(--ink);
+  }
+
+  .toc a[data-active]::before {
+    inline-size: 2.25rem;
+    margin-inline-start: 0;
+    background: var(--tiza);
+    opacity: 1;
+  }
+
+  .near {
+    display: grid;
+    gap: 0.5rem;
+    align-content: start;
+    color: var(--ink);
+    text-decoration: none;
+  }
+
+  .near__title {
+    font-size: 1.125rem;
+    line-height: 1.25;
+    letter-spacing: -0.012em;
+    transition: color 0.2s ease;
+  }
+
+  .near:hover .near__title {
+    color: var(--tiza);
+  }
+</style>

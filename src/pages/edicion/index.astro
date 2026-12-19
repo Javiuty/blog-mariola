@@ -1,0 +1,111 @@
+---
+import Base from '../../layouts/Base.astro';
+import { formatDate } from '../../lib/posts';
+
+// Ruta privada: el middleware ya ha comprobado que hay sesión.
+const supabase = Astro.locals.supabase!;
+
+const { data, error } = await supabase
+  .from('posts')
+  .select('id, slug, title, published, published_at, updated_at')
+  .order('updated_at', { ascending: false });
+
+const posts = data ?? [];
+const drafts = posts.filter((post) => !post.published).length;
+const passwordChanged = Astro.url.searchParams.has('contrasena-cambiada');
+---
+
+<Base title="Mis textos" back={{ href: '/', label: 'Ver el blog' }} internal>
+  <main class="sheet pt-[max(12vh,calc(var(--mast-clear)+2rem))] pb-[22vh]">
+    <p class="kicker">Tu cuaderno</p>
+    <h1 class="mt-[0.7rem] font-serif text-[clamp(1.7rem,5vw,2.7rem)] leading-[1.06] tracking-[-0.024em]">Mis textos</h1>
+    <p class="mt-[1.1rem] text-[1.0625rem] leading-[1.65] text-ink-2">
+      {
+        posts.length === 0
+          ? 'Todavía no hay nada escrito. La primera página siempre impone un poco.'
+          : `${posts.length} ${posts.length === 1 ? 'texto' : 'textos'}${drafts > 0 ? `, ${drafts} en borrador` : ''}.`
+      }
+    </p>
+
+    {passwordChanged && <p class="notice mt-6" role="status">Contraseña cambiada.</p>}
+    {error && <p class="notice mt-6" role="alert">No se han podido cargar los textos. Recarga la página.</p>}
+
+    <p class="mt-8">
+      <a href="/edicion/nuevo" class="btn btn-tiza">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M8 3v10M3 8h10"></path>
+        </svg>
+        Escribir algo nuevo
+      </a>
+    </p>
+
+    <div class="mt-10">
+      {
+        posts.map((post) => (
+          <a href={`/edicion/${post.id}`} class="row">
+            <span class="row__title font-serif">{post.title || 'Sin título'}</span>
+            <span class="row__when">
+              <span class:list={['row__state', { 'row__state--live': post.published }]}>
+                {post.published ? 'Publicado' : 'Borrador'}
+              </span>
+              <span>·</span>
+              <span>
+                {post.published && post.published_at
+                  ? formatDate(new Date(post.published_at))
+                  : `Tocado por última vez el ${formatDate(new Date(post.updated_at))}`}
+              </span>
+            </span>
+          </a>
+        ))
+      }
+    </div>
+
+    <div class="mt-16 flex flex-wrap items-center gap-2 border-t border-line pt-6">
+      <a href="/nueva-contrasena" class="btn btn-outline">Cambiar contraseña</a>
+      <form method="post" action="/salir">
+        <button class="btn btn-outline">Cerrar sesión</button>
+      </form>
+    </div>
+  </main>
+</Base>
+
+<style>
+  .row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    border-block-end: 1px solid var(--line-soft);
+    padding: 1.05rem 0;
+    color: var(--ink);
+    text-decoration: none;
+  }
+
+  .row:first-child {
+    border-block-start: 1px solid var(--line-soft);
+  }
+
+  .row__title {
+    font-size: 1.125rem;
+    line-height: 1.3;
+    letter-spacing: -0.012em;
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .row:hover .row__title,
+  .row:focus-visible .row__title {
+    transform: translateX(0.25rem);
+  }
+
+  .row__when {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.4rem;
+    font-size: 0.75rem;
+    letter-spacing: 0.02em;
+    color: var(--ink-3);
+  }
+
+  .row__state--live {
+    color: var(--tiza);
+  }
+</style>

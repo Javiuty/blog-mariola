@@ -1,0 +1,87 @@
+---
+// Botones para compartir un artículo. Los enlaces abren la aplicación o la web
+// de cada red con el título y la dirección ya puestos; no cargan nada externo.
+interface Props {
+  title: string;
+  url: string;
+}
+
+const { title, url } = Astro.props;
+const text = encodeURIComponent(title);
+const link = encodeURIComponent(url);
+
+const networks = [
+  { name: 'WhatsApp', href: `https://wa.me/?text=${encodeURIComponent(`${title} ${url}`)}` },
+  { name: 'Facebook', href: `https://www.facebook.com/sharer/sharer.php?u=${link}` },
+  { name: 'X', href: `https://twitter.com/intent/tweet?text=${text}&url=${link}` },
+  { name: 'Correo', href: `mailto:?subject=${text}&body=${link}` },
+];
+---
+
+<section class="share" aria-label="Compartir este artículo" data-share data-title={title} data-url={url}>
+  <p class="kicker">Compartir</p>
+  <div class="share__row">
+    <button type="button" class="btn btn-primary" data-share-native hidden>
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10V2M5 4.500 8 1.500l3 3M3 8v5h10V8"></path></svg>
+      Compartir
+    </button>
+    {
+      networks.map((network) => (
+        <a class="btn btn-outline" href={network.href} target="_blank" rel="noopener noreferrer">
+          {network.name}
+        </a>
+      ))
+    }
+    <button type="button" class="btn btn-outline" data-share-copy>
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.500 9.500a3 3 0 0 0 4.200 0l2.300-2.300a3 3 0 0 0-4.200-4.200l-.8.8M9.500 6.500a3 3 0 0 0-4.200 0L3 8.800A3 3 0 0 0 7.200 13l.8-.8"></path></svg>
+      <span data-share-copy-label>Copiar enlace</span>
+    </button>
+  </div>
+</section>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-share]');
+
+  if (root) {
+    const { title = '', url = '' } = root.dataset;
+
+    // En el móvil, el botón «Compartir» abre el menú del propio teléfono.
+    const native = root.querySelector<HTMLButtonElement>('[data-share-native]')!;
+    if (typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches) {
+      native.hidden = false;
+      native.addEventListener('click', () => {
+        navigator.share({ title, url }).catch(() => {
+          // Se cerró el menú sin compartir: no pasa nada.
+        });
+      });
+    }
+
+    const label = root.querySelector<HTMLElement>('[data-share-copy-label]')!;
+    let timer = 0;
+    root.querySelector('[data-share-copy]')!.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(url);
+        label.textContent = '¡Enlace copiado!';
+      } catch {
+        label.textContent = 'No se pudo copiar';
+      }
+      clearTimeout(timer);
+      timer = window.setTimeout(() => (label.textContent = 'Copiar enlace'), 2200);
+    });
+  }
+</script>
+
+<style>
+  .share {
+    margin-block-start: 4.5rem;
+    border-block-start: 1px solid var(--line);
+    padding-block-start: 1.75rem;
+  }
+
+  .share__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-block-start: 0.9rem;
+  }
+</style>

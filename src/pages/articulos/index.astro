@@ -1,0 +1,101 @@
+---
+import PostRow from '../../components/PostRow.astro';
+import SeaScene from '../../components/SeaScene.astro';
+import Base from '../../layouts/Base.astro';
+import { getPosts, yearOf, type Post } from '../../lib/posts';
+
+const posts = await getPosts(Astro.locals.supabase);
+
+const byYear = new Map<number, Post[]>();
+for (const post of posts) {
+  const year = yearOf(post.date);
+  byYear.set(year, [...(byYear.get(year) ?? []), post]);
+}
+
+const count = posts.length;
+---
+
+<Base title="Artículos" description="Todos los artículos de Escribiendo con tiza, del más reciente al más antiguo." back={{ href: '/', label: 'Inicio' }}>
+  <main class="sheet pt-[max(12vh,calc(var(--mast-clear)+2rem))] pb-[22vh]">
+    <p class="kicker">Todo, lo más reciente primero</p>
+    <h1 class="mt-[0.7rem] font-serif text-[clamp(1.7rem,5vw,2.7rem)] leading-[1.06] tracking-[-0.024em]">Artículos</h1>
+    <p class="mt-[1.1rem] text-[1.0625rem] leading-[1.65] text-ink-2">
+      {
+        count === 0
+          ? 'La pizarra todavía está en blanco.'
+          : `${count} ${count === 1 ? 'artículo' : 'artículos'}, y sumando.`
+      }
+    </p>
+
+    {
+      [...byYear].map(([year, yearPosts], group) => (
+        <section class="index">
+          <div class="index__year">
+            <b class="font-serif">{year}</b>
+            <span>
+              {yearPosts.length} {yearPosts.length === 1 ? 'entrada' : 'entradas'}
+            </span>
+          </div>
+          <div>
+            {yearPosts.map((post, i) => (
+              <PostRow post={post} latest={group === 0 && i === 0} />
+            ))}
+          </div>
+        </section>
+      ))
+    }
+  </main>
+
+  <SeaScene slot="end" variant="shore" fixed />
+</Base>
+
+<style>
+  .index {
+    display: grid;
+    gap: 0.5rem;
+    margin-block-start: 2.75rem;
+  }
+
+  .index__year {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+
+  .index__year b {
+    font-size: 1.375rem;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    color: var(--ink-2);
+  }
+
+  .index__year span {
+    font-size: 0.75rem;
+    color: var(--ink-3);
+  }
+
+  /* Con sitio de sobra, el año se sale al margen y acompaña al desplazarse. */
+  @media (min-width: 60rem) {
+    .index {
+      grid-template-columns: 7rem minmax(0, 100%);
+      column-gap: 2.5rem;
+      margin-inline-start: -9.5rem;
+    }
+
+    .index__year {
+      position: sticky;
+      inset-block-start: calc(var(--mast-clear) + 1rem);
+      flex-direction: column;
+      align-self: start;
+      gap: 0.25rem;
+      padding-block-start: 0.9rem;
+      text-align: end;
+    }
+
+    .index__year b {
+      font-size: 2.25rem;
+    }
+  }
+</style>
